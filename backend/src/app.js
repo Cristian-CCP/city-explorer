@@ -48,9 +48,9 @@ function validateCityPayload(payload) {
   };
 }
 
-function createApp(seedCities) {
+function createApp(seedCities, options = {}) {
   const app = express();
-  const repository = createCityRepository(seedCities);
+  const repository = createCityRepository(seedCities, options);
 
   app.disable('x-powered-by');
   app.use(
@@ -123,6 +123,6 @@ function createApp(seedCities) {
   return app;
 }
 
-const app = createApp();
+const app = createApp(undefined, { dataFile: config.dataFile });
 
 module.exports = { app, createApp, normalize, validateCityPayload };
