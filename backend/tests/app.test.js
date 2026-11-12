@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const request = require('supertest');
 const { createApp } = require('../src/app');
 
@@ -151,6 +154,29 @@ describe('City Explorer Backend API', () => {
         .send({ name: 'Cartagena', country: 'Colombia', population: '' });
 
       expect(res.status).toBe(400);
+    });
+
+    it('persists created cities to DATA_FILE volume when configured', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'city-explorer-'));
+      const dataFile = path.join(tmpDir, 'cities.json');
+
+      try {
+        const appWithStorage = createApp(undefined, { dataFile });
+        const createRes = await request(appWithStorage)
+          .post('/api/cities')
+          .send({ name: 'Pereira', country: 'Colombia', continent: 'América', population: 482000 });
+
+        expect(createRes.status).toBe(201);
+        expect(fs.existsSync(dataFile)).toBe(true);
+
+        const reloadedApp = createApp(undefined, { dataFile });
+        const listRes = await request(reloadedApp).get('/api/cities?q=pereira');
+        expect(listRes.status).toBe(200);
+        expect(listRes.body.count).toBe(1);
+        expect(listRes.body.data[0].name).toBe('Pereira');
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
   });
 

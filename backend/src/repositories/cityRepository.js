@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const { initialCities } = require('../data/cities');
 
 function normalize(value) {
@@ -19,13 +21,51 @@ function buildSearchToken(city) {
 }
 
 class CityRepository {
-  constructor(seed = initialCities) {
+  constructor(seed = initialCities, options = {}) {
     this.entries = [];
     this.uniqueKeys = new Set();
     this.nextId = 1;
+    this.dataFile = typeof options.dataFile === 'string' && options.dataFile.trim()
+      ? path.resolve(options.dataFile.trim())
+      : '';
 
-    for (const item of seed) {
+    const initialRecords = this._loadInitialRecords(seed);
+    for (const item of initialRecords) {
       this._insert({ ...item });
+    }
+
+    if (this.dataFile && !fs.existsSync(this.dataFile)) {
+      this._persist();
+    }
+  }
+
+  _loadInitialRecords(seed) {
+    if (!this.dataFile || !fs.existsSync(this.dataFile)) {
+      return seed;
+    }
+
+    try {
+      const raw = fs.readFileSync(this.dataFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : seed;
+    } catch (_err) {
+      return seed;
+    }
+  }
+
+  _persist() {
+    if (!this.dataFile) return;
+
+    try {
+      fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
+      const payload = JSON.stringify(
+        this.entries.map((entry) => entry.dto),
+        null,
+        2
+      );
+      fs.writeFileSync(this.dataFile, payload, 'utf8');
+    } catch (err) {
+      console.error(`[city-explorer-backend] Failed to persist data to ${this.dataFile}:`, err.message);
     }
   }
 
@@ -82,12 +122,14 @@ class CityRepository {
   }
 
   create({ name, country, continent, population }) {
-    return this._insert({ name, country, continent, population });
+    const created = this._insert({ name, country, continent, population });
+    this._persist();
+    return created;
   }
 }
 
-function createCityRepository(seed) {
-  return new CityRepository(seed);
+function createCityRepository(seed, options) {
+  return new CityRepository(seed, options);
 }
 
 module.exports = {
