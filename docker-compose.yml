@@ -6,18 +6,23 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: runtime
-    image: city-explorer-backend:latest
+    image: city-explorer-backend:${IMAGE_TAG:-1.0.0}
     container_name: city-explorer-backend
     environment:
-      NODE_ENV: production
-      PORT: 3000
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-3000}
+      HOST: ${HOST:-0.0.0.0}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      JSON_LIMIT: ${JSON_LIMIT:-16kb}
+      DATA_FILE: ${DATA_FILE:-/app/data/cities.json}
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      - "${BACKEND_PORT:-3000}:${PORT:-3000}"
+    volumes:
+      - cities-data:/app/data
     networks:
       - ci-network
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT:-3000}/health > /dev/null || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -29,16 +34,34 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       target: runtime
-    image: city-explorer-frontend:latest
+    image: city-explorer-frontend:${IMAGE_TAG:-1.0.0}
     container_name: city-explorer-frontend
+    environment:
+      NGINX_PORT: ${NGINX_PORT:-8080}
+      BACKEND_HOST: ${BACKEND_HOST:-backend}
+      BACKEND_PORT: ${PORT:-3000}
     ports:
-      - "${FRONTEND_PORT:-8080}:8080"
+      - "${FRONTEND_PORT:-8080}:${NGINX_PORT:-8080}"
+    volumes:
+      - nginx-cache:/var/cache/nginx
     networks:
       - ci-network
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${NGINX_PORT:-8080}/nginx-health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     restart: unless-stopped
+
+volumes:
+  cities-data:
+    name: city-explorer-cities-data
+  nginx-cache:
+    name: city-explorer-nginx-cache
 
 networks:
   ci-network:

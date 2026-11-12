@@ -10,7 +10,7 @@ pipeline {
     environment {
         BACKEND_IMAGE  = 'city-explorer-backend'
         FRONTEND_IMAGE = 'city-explorer-frontend'
-        IMAGE_TAG      = "${env.BUILD_NUMBER ?: 'latest'}"
+        IMAGE_TAG      = "${env.BUILD_NUMBER ?: '1.0.0'}"
         HEALTH_URL     = 'http://localhost:8080/health'
         CITIES_URL     = 'http://localhost:8080/api/cities'
     }
@@ -41,8 +41,8 @@ pipeline {
         stage('Build Docker Images') {
             steps {
                 sh '''
-                    docker build --target runtime -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest ./backend
-                    docker build --target runtime -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:latest ./frontend
+                    docker build --target runtime -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:1.0.0 ./backend
+                    docker build --target runtime -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:1.0.0 ./frontend
                 '''
             }
         }

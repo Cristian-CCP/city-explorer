@@ -6,8 +6,9 @@ const config = Object.freeze({
   host: process.env.HOST || '0.0.0.0',
   corsOrigin: process.env.CORS_ORIGIN || '*',
   jsonLimit: process.env.JSON_LIMIT || '16kb',
-  defaultContinent: 'Desconocido',
-  maxPopulation: 100000000
+  dataFile: process.env.DATA_FILE || '',
+  defaultContinent: process.env.DEFAULT_CONTINENT || 'Desconocido',
+  maxPopulation: Number(process.env.MAX_POPULATION) || 100000000
 });
 
 module.exports = config;
