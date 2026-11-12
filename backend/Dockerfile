@@ -1,4 +1,4 @@
-FROM node:20-alpine AS deps-dev
+FROM node:20.18.1-alpine3.20 AS deps-dev
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -8,22 +8,26 @@ COPY src ./src
 COPY tests ./tests
 RUN npm test -- --ci
 
-FROM node:20-alpine AS deps-prod
+FROM node:20.18.1-alpine3.20 AS deps-prod
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-FROM node:20-alpine AS runtime
+FROM node:20.18.1-alpine3.20 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \
-    HOST=0.0.0.0
+    HOST=0.0.0.0 \
+    DATA_FILE=/app/data/cities.json
+
+RUN mkdir -p /app/data && chown -R node:node /app/data
 
 COPY --from=deps-prod --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json ./package.json
 COPY --chown=node:node src ./src
 
+VOLUME ["/app/data"]
 USER node
 EXPOSE 3000
 

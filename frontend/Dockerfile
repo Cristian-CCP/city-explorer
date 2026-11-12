@@ -1,4 +1,4 @@
-FROM alpine:3.20 AS build
+FROM alpine:3.20.3 AS build
 WORKDIR /src
 
 COPY index.html ./index.html
@@ -14,15 +14,21 @@ RUN test -s index.html && \
     cp -r js/. /dist/js/ && \
     chmod -R a+rX /dist
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.27.2-alpine3.20 AS runtime
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV NGINX_PORT=8080 \
+    BACKEND_HOST=backend \
+    BACKEND_PORT=3000 \
+    NGINX_ENVSUBST_FILTER="^(NGINX_|BACKEND_)"
+
+COPY --chown=nginx:nginx nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build --chown=nginx:nginx /dist /usr/share/nginx/html
 
+VOLUME ["/var/cache/nginx"]
 USER nginx
 EXPOSE 8080
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/nginx-health > /dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:${NGINX_PORT}/nginx-health > /dev/null || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
