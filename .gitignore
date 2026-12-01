@@ -19,3 +19,7 @@ Thumbs.db
 *.pid.lock
 entrega/
 .venv/
+jenkins/.env
+jenkins/.env.*
+!jenkins/.env.example
+reportes/
