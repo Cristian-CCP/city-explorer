@@ -12,6 +12,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "jest",
+    "test:ci": "jest --ci --reporters=default --reporters=jest-junit",
     "test:coverage": "jest --coverage"
   },
   "dependencies": {
@@ -20,6 +21,7 @@
   },
   "devDependencies": {
     "jest": "^29.7.0",
+    "jest-junit": "^17.0.0",
     "supertest": "^7.0.0"
   },
   "jest": {
@@ -31,5 +33,10 @@
       "src/**/*.js",
       "!src/server.js"
     ]
+  },
+  "jest-junit": {
+    "outputDirectory": "reportes",
+    "outputName": "junit.xml",
+    "suiteName": "City Explorer Backend API"
   }
 }
