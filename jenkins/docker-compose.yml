@@ -1,0 +1,61 @@
+name: city-explorer-jenkins
+
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: city-explorer-jenkins:2.580.2
+    container_name: city-explorer-jenkins
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-8081}:8080"
+    environment:
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+      JENKINS_PORT: ${JENKINS_PORT:-8081}
+      JENKINS_ADMIN_ID: ${JENKINS_ADMIN_ID:-admin-city-explorer}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?Define JENKINS_ADMIN_PASSWORD en jenkins/.env}
+      GITHUB_USER: ${GITHUB_USER:-Cristian-CCP}
+      GITHUB_PAT: ${GITHUB_PAT:?Define GITHUB_PAT en jenkins/.env}
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      # Docker outside of Docker (DooD): solo aceptable en laboratorio local.
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      # Colima (macOS): 991 · Docker Desktop: 0
+      - "${DOCKER_GID:-991}"
+    networks:
+      - jenkins-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/login > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    restart: unless-stopped
+
+  smee:
+    profiles: ["webhook"]
+    image: node:20.18.1-alpine3.20
+    container_name: city-explorer-smee
+    environment:
+      SMEE_URL: ${SMEE_URL:?Define SMEE_URL en jenkins/.env (ej. https://smee.io/<canal>)}
+    command:
+      - sh
+      - -c
+      - npx --yes smee-client --url "$SMEE_URL" --target http://jenkins:8080/github-webhook/
+    depends_on:
+      jenkins:
+        condition: service_healthy
+    networks:
+      - jenkins-net
+    restart: unless-stopped
+
+volumes:
+  jenkins_home:
+    name: city-explorer-jenkins-home
+
+networks:
+  jenkins-net:
+    name: city-explorer-jenkins-net
+    driver: bridge

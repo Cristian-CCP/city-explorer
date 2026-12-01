@@ -1,72 +1,89 @@
 pipeline {
     agent any
 
+    triggers {
+        githubPush()
+        pollSCM('* * * * *')
+    }
+
     options {
         timestamps()
         disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
         timeout(time: 15, unit: 'MINUTES')
     }
 
     environment {
-        BACKEND_IMAGE  = 'city-explorer-backend'
-        FRONTEND_IMAGE = 'city-explorer-frontend'
-        IMAGE_TAG      = "${env.BUILD_NUMBER ?: '1.0.0'}"
-        HEALTH_URL     = 'http://localhost:8080/health'
-        CITIES_URL     = 'http://localhost:8080/api/cities'
+        IMAGE_TAG      = "ci-${env.BUILD_NUMBER ?: 'local'}"
+        BACKEND_PORT   = '13000'
+        FRONTEND_PORT  = '18080'
+        SMOKE_TIMEOUT  = '45'
+        VERIFY_RESTART = '1'
     }
 
     stages {
-        stage('Checkout') {
+        stage('Validar credenciales (Jenkins Credentials Store)') {
             steps {
-                checkout scm
-            }
-        }
-
-        stage('Install') {
-            steps {
-                dir('backend') {
-                    sh 'npm ci --no-audit --no-fund'
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-ccp-pat',
+                    usernameVariable: 'GH_USER',
+                    passwordVariable: 'GH_TOKEN'
+                )]) {
+                    sh '''
+                        set -eu
+                        echo "Validando credencial github-ccp-pat para usuario: ${GH_USER}"
+                        response=$(curl -fsS \
+                            -H "Accept: application/vnd.github+json" \
+                            -H "Authorization: Bearer ${GH_TOKEN}" \
+                            https://api.github.com/user)
+                        printf '%s' "${response}" | grep -qi "\"login\":[[:space:]]*\"${GH_USER}\""
+                        echo "Credencial verificada en GitHub API para ${GH_USER}."
+                    '''
                 }
             }
         }
 
-        stage('Test') {
+        stage('Pruebas unitarias y reporte JUnit') {
+            agent {
+                docker {
+                    image 'node:20.18.1-alpine3.20'
+                    reuseNode true
+                }
+            }
+            environment {
+                NPM_CONFIG_CACHE = "${env.WORKSPACE}/.npm-cache"
+            }
             steps {
                 dir('backend') {
-                    sh 'npm test -- --ci'
+                    sh 'npm ci --no-audit --no-fund && npm run test:ci'
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'backend/reportes/junit.xml', allowEmptyResults: true
                 }
             }
         }
 
-        stage('Build Docker Images') {
+        stage('Construir imágenes Docker (Backend y Frontend)') {
             steps {
                 sh '''
-                    docker build --target runtime -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:1.0.0 ./backend
-                    docker build --target runtime -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:1.0.0 ./frontend
+                    set -eu
+                    docker compose version
+                    docker compose build
                 '''
             }
         }
 
-        stage('Deploy with Compose') {
-            steps {
-                sh 'docker compose up -d --remove-orphans'
-            }
-        }
-
-        stage('Smoke Test') {
+        stage('Desplegar y probar comunicación inter-contenedor') {
             steps {
                 sh '''
-                    attempt=0
-                    until curl -fsS "${HEALTH_URL}" | grep -q '"status":"ok"'; do
-                        attempt=$((attempt + 1))
-                        if [ "$attempt" -ge 15 ]; then
-                            docker compose ps
-                            docker compose logs --tail=50
-                            exit 1
-                        fi
-                        sleep 2
-                    done
-                    curl -fsS "${CITIES_URL}" | grep -q '"count":'
+                    set -eu
+                    docker compose down -v --remove-orphans || true
+                    docker compose up -d
+                    docker compose ps
+                    docker network inspect ci-network --format '{{range .Containers}}{{.Name}}={{.IPv4Address}} {{end}}'
+                    sh scripts/smoke_test.sh
                 '''
             }
         }
@@ -75,6 +92,13 @@ pipeline {
     post {
         failure {
             sh 'docker compose logs --tail=100 || true'
+        }
+        always {
+            sh 'docker compose down -v --remove-orphans || true'
+            sh 'rm -rf .npm-cache || true'
+        }
+        success {
+            echo "Build #${env.BUILD_NUMBER} EXITOSO: backend y frontend (${env.IMAGE_TAG}) validados en ci-network."
         }
     }
 }

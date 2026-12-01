@@ -1,0 +1,60 @@
+jenkins:
+  systemMessage: "Jenkins LTS — City Explorer CI/CD (Entrega Final). Configurado declarativamente mediante JCasC."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID:-admin-city-explorer}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github-ccp-pat"
+              username: "${GITHUB_USER:-Cristian-CCP}"
+              password: "${GITHUB_PAT}"
+              description: "PAT de GitHub (Cristian-CCP) para checkout SCM y validación autenticada en el pipeline"
+
+unclassified:
+  location:
+    url: "http://localhost:${JENKINS_PORT:-8081}/"
+
+jobs:
+  - script: >
+      pipelineJob('city-explorer') {
+        displayName('City Explorer — Pipeline CI')
+        description('Construye, prueba y valida la comunicación real entre los dos contenedores de City Explorer (Backend Express + Frontend Nginx). Disparo automático por GitHub Webhook y Poll SCM.')
+        properties {
+          githubProjectUrl('https://github.com/Cristian-CCP/city-explorer/')
+        }
+        triggers {
+          githubPush()
+          scm('* * * * *')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/Cristian-CCP/city-explorer.git')
+                  credentials('github-ccp-pat')
+                }
+                branches('*/main', '*/develop')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
