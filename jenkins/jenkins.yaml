@@ -50,7 +50,7 @@ jobs:
                   url('https://github.com/Cristian-CCP/city-explorer.git')
                   credentials('github-ccp-pat')
                 }
-                branches('*/main', '*/develop')
+                branches('*/${JENKINS_BRANCH:-develop}')
               }
             }
             scriptPath('Jenkinsfile')

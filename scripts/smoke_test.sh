@@ -7,7 +7,7 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 VERIFY_RESTART="${VERIFY_RESTART:-0}"
 NGINX_PORT="${NGINX_PORT:-8080}"
 BACKEND_HOST="${BACKEND_HOST:-backend}"
-BACKEND_PORT="${PORT:-3000}"
+BACKEND_INTERNAL_PORT="${PORT:-3000}"
 DATA_FILE_PATH="${DATA_FILE:-/app/data/cities.json}"
 
 fail_with_diagnostics() {
@@ -44,10 +44,10 @@ wait_for_proxy_health() {
 echo "[smoke_test] 1/5 Esperando disponibilidad del stack (timeout=${SMOKE_TIMEOUT}s)..."
 wait_for_proxy_health
 
-echo "[smoke_test] 2/5 Verificando comunicación directa inter-contenedor (frontend -> ${BACKEND_HOST}:${BACKEND_PORT})..."
+echo "[smoke_test] 2/5 Verificando comunicación directa inter-contenedor (frontend -> ${BACKEND_HOST}:${BACKEND_INTERNAL_PORT})..."
 direct_res=$(docker compose -f "$COMPOSE_FILE" exec -T frontend \
-  wget -qO- "http://${BACKEND_HOST}:${BACKEND_PORT}/health" 2>&1) || \
-  fail_with_diagnostics "Falló resolución DNS o conexión frontend -> ${BACKEND_HOST}:${BACKEND_PORT}: ${direct_res}"
+  wget -qO- "http://${BACKEND_HOST}:${BACKEND_INTERNAL_PORT}/health" 2>&1) || \
+  fail_with_diagnostics "Falló resolución DNS o conexión frontend -> ${BACKEND_HOST}:${BACKEND_INTERNAL_PORT}: ${direct_res}"
 printf '%s' "$direct_res" | grep -q '"status":"ok"' || \
   fail_with_diagnostics "Respuesta inesperada en /health directo: ${direct_res}"
 printf '%s' "$direct_res" | grep -q '"service":"city-explorer-backend"' || \
