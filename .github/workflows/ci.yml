@@ -2,49 +2,98 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, "feature/**"]
-  pull_request:
     branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  test-and-build:
-    name: Test & Docker Compose Smoke Test
+  pruebas:
+    name: Pruebas unitarias y JUnit (Node 20.18.1)
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    container:
+      image: node:20.18.1-alpine3.20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout del repositorio
+        uses: actions/checkout@v7
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-          cache-dependency-path: backend/package-lock.json
-
-      - name: Install backend dependencies
+      - name: Instalar dependencias del backend
         working-directory: backend
         run: npm ci --no-audit --no-fund
 
-      - name: Run unit and integration tests
+      - name: Ejecutar pruebas unitarias con reporte JUnit
         working-directory: backend
-        run: npm test -- --ci
+        run: npm run test:ci
 
-      - name: Build Docker images and start stack
-        run: docker compose up --build -d
-
-      - name: Wait for services and run smoke tests
+      - name: Resumen de pruebas en GitHub Step Summary
+        if: always() && hashFiles('backend/reportes/junit.xml') != ''
         run: |
-          for i in $(seq 1 20); do
-            if curl -fsS http://localhost:8080/health | grep -q '"status":"ok"'; then
-              break
-            fi
-            sleep 2
-          done
-          docker compose ps
-          curl -fsS http://localhost:8080/health | grep -q '"status":"ok"'
-          curl -fsS "http://localhost:8080/api/cities?q=colombia" | grep -q '"count":2'
+          node -e '
+            const fs = require("fs");
+            const xml = fs.readFileSync("backend/reportes/junit.xml", "utf8");
+            const suiteMatch = xml.match(/<testsuites[^>]*tests="(\d+)"[^>]*failures="(\d+)"[^>]*errors="(\d+)"/);
+            const tests = suiteMatch ? Number(suiteMatch[1]) : 0;
+            const failures = suiteMatch ? Number(suiteMatch[2]) + Number(suiteMatch[3]) : 0;
+            const passed = tests - failures;
+            const lines = [
+              "### Resultado de pruebas unitarias (Jest + Supertest)",
+              `- **Total:** ${tests}`,
+              `- **Aprobadas:** ${passed}`,
+              `- **Fallidas:** ${failures}`
+            ];
+            const failedCases = [...xml.matchAll(/<testcase[^>]*name="([^"]+)"[^>]*>[\s\S]*?<failure/g)];
+            if (failedCases.length > 0) {
+              lines.push("", "#### Pruebas fallidas:");
+              for (const m of failedCases) {
+                lines.push(`- \`${m[1]}\``);
+              }
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
 
-      - name: Tear down stack
+      - name: Publicar reporte JUnit como artefacto
         if: always()
-        run: docker compose down -v
+        uses: actions/upload-artifact@v7
+        with:
+          name: reporte-pruebas-junit
+          path: backend/reportes/junit.xml
+          if-no-files-found: warn
+
+  integracion-contenedores:
+    name: Build Docker Compose y Smoke Test inter-contenedor
+    needs: pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE_TAG: ci-${{ github.run_number }}
+      SMOKE_TIMEOUT: "45"
+      VERIFY_RESTART: "1"
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v7
+
+      - name: Construir imágenes Docker (Backend y Frontend)
+        run: |
+          docker compose version
+          docker compose build
+
+      - name: Levantar contenedores y verificar comunicación en ci-network
+        run: |
+          docker compose up -d
+          docker compose ps
+          docker network inspect ci-network --format '{{range .Containers}}{{.Name}}={{.IPv4Address}} {{end}}'
+          sh scripts/smoke_test.sh
+
+      - name: Diagnóstico en caso de fallo
+        if: failure()
+        run: |
+          docker compose ps || true
+          docker compose logs --tail=100 || true
+
+      - name: Limpiar contenedores, red y volúmenes
+        if: always()
+        run: docker compose down -v --remove-orphans || true
