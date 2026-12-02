@@ -32,11 +32,7 @@ pipeline {
                     sh '''
                         set -eu
                         echo "Validando credencial github-ccp-pat para usuario: ${GH_USER}"
-                        response=$(curl -fsS \
-                            -H "Accept: application/vnd.github+json" \
-                            -H "Authorization: Bearer ${GH_TOKEN}" \
-                            https://api.github.com/user)
-                        printf '%s' "${response}" | grep -qi "\"login\":[[:space:]]*\"${GH_USER}\""
+                        curl -fsS -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/user | grep -qi '"login":[[:space:]]*"'"${GH_USER}"'"'
                         echo "Credencial verificada en GitHub API para ${GH_USER}."
                     '''
                 }
