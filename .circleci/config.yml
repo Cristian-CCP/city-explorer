@@ -89,7 +89,7 @@ jobs:
             BACKEND_REPO="ghcr.io/${GHCR_OWNER}/city-explorer-backend"
             FRONTEND_REPO="ghcr.io/${GHCR_OWNER}/city-explorer-frontend"
 
-            docker build --target runtime \
+            docker build --provenance=false --sbom=false --target runtime \
               --label "org.opencontainers.image.source=${REPO_URL}" \
               --label "org.opencontainers.image.revision=${CIRCLE_SHA1}" \
               --label "org.opencontainers.image.title=city-explorer-backend" \
@@ -98,7 +98,7 @@ jobs:
               -t "${BACKEND_REPO}:main" \
               ./backend
 
-            docker build --target runtime \
+            docker build --provenance=false --sbom=false --target runtime \
               --label "org.opencontainers.image.source=${REPO_URL}" \
               --label "org.opencontainers.image.revision=${CIRCLE_SHA1}" \
               --label "org.opencontainers.image.title=city-explorer-frontend" \
