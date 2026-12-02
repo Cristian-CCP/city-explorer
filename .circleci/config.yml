@@ -1,0 +1,132 @@
+version: 2.1
+
+jobs:
+  pruebas-e-integracion:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium
+    steps:
+      - checkout
+
+      - run:
+          name: Ejecutar pruebas unitarias con JUnit en contenedor efímero (Node 20.18.1)
+          command: |
+            set -euo pipefail
+            mkdir -p backend/reportes
+            docker run --rm \
+              -u "$(id -u):$(id -g)" \
+              -e NPM_CONFIG_CACHE=/tmp/.npm \
+              -v "$PWD/backend:/app" \
+              -w /app \
+              node:20.18.1-alpine3.20 \
+              sh -c "npm ci --no-audit --no-fund && npm run test:ci"
+
+      - store_test_results:
+          path: backend/reportes
+
+      - store_artifacts:
+          path: backend/reportes/junit.xml
+          destination: junit/junit.xml
+
+      - run:
+          name: Construir imágenes Docker (Backend y Frontend)
+          command: |
+            set -euo pipefail
+            docker --version
+            docker compose version
+            IMAGE_TAG="ci-${CIRCLE_BUILD_NUM}" docker compose build
+
+      - run:
+          name: Levantar contenedores y validar comunicación en ci-network
+          command: |
+            set -euo pipefail
+            export IMAGE_TAG="ci-${CIRCLE_BUILD_NUM}"
+            export SMOKE_TIMEOUT="45"
+            export VERIFY_RESTART="1"
+            docker compose up -d
+            docker compose ps
+            docker network inspect ci-network --format '{{range .Containers}}{{.Name}}={{.IPv4Address}} {{end}}'
+            sh scripts/smoke_test.sh
+
+      - run:
+          name: Diagnóstico en caso de fallo
+          when: on_fail
+          command: |
+            docker compose ps || true
+            docker compose logs --tail=100 || true
+
+      - run:
+          name: Limpiar contenedores, red y volúmenes
+          when: always
+          command: |
+            docker compose down -v --remove-orphans || true
+
+  publicar-ghcr:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium
+    steps:
+      - checkout
+
+      - run:
+          name: Autenticar en GitHub Container Registry (GHCR)
+          command: |
+            set -euo pipefail
+            if [ -z "${GHCR_USER:-}" ] || [ -z "${GHCR_TOKEN:-}" ]; then
+              echo "ERROR: Define GHCR_USER y GHCR_TOKEN en CircleCI Project Settings -> Environment Variables." >&2
+              exit 1
+            fi
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+      - run:
+          name: Construir y publicar imágenes en GHCR (backend y frontend)
+          command: |
+            set -euo pipefail
+            GHCR_OWNER="$(printf '%s' "$GHCR_USER" | tr '[:upper:]' '[:lower:]')"
+            SHORT_SHA="${CIRCLE_SHA1:0:7}"
+            REPO_URL="https://github.com/Cristian-CCP/city-explorer"
+
+            BACKEND_REPO="ghcr.io/${GHCR_OWNER}/city-explorer-backend"
+            FRONTEND_REPO="ghcr.io/${GHCR_OWNER}/city-explorer-frontend"
+
+            docker build --target runtime \
+              --label "org.opencontainers.image.source=${REPO_URL}" \
+              --label "org.opencontainers.image.revision=${CIRCLE_SHA1}" \
+              --label "org.opencontainers.image.title=city-explorer-backend" \
+              -t "${BACKEND_REPO}:sha-${SHORT_SHA}" \
+              -t "${BACKEND_REPO}:build-${CIRCLE_BUILD_NUM}" \
+              -t "${BACKEND_REPO}:main" \
+              ./backend
+
+            docker build --target runtime \
+              --label "org.opencontainers.image.source=${REPO_URL}" \
+              --label "org.opencontainers.image.revision=${CIRCLE_SHA1}" \
+              --label "org.opencontainers.image.title=city-explorer-frontend" \
+              -t "${FRONTEND_REPO}:sha-${SHORT_SHA}" \
+              -t "${FRONTEND_REPO}:build-${CIRCLE_BUILD_NUM}" \
+              -t "${FRONTEND_REPO}:main" \
+              ./frontend
+
+            for tag in "sha-${SHORT_SHA}" "build-${CIRCLE_BUILD_NUM}" "main"; do
+              docker push "${BACKEND_REPO}:${tag}"
+              docker push "${FRONTEND_REPO}:${tag}"
+            done
+
+            echo "Backend publicado: $(docker inspect --format='{{index .RepoDigests 0}}' "${BACKEND_REPO}:sha-${SHORT_SHA}")"
+            echo "Frontend publicado: $(docker inspect --format='{{index .RepoDigests 0}}' "${FRONTEND_REPO}:sha-${SHORT_SHA}")"
+
+      - run:
+          name: Cerrar sesión en GHCR
+          when: always
+          command: docker logout ghcr.io || true
+
+workflows:
+  ci-cd-city-explorer:
+    jobs:
+      - pruebas-e-integracion
+      - publicar-ghcr:
+          requires:
+            - pruebas-e-integracion
+          filters:
+            branches:
+              only: main
